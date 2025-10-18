@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SDGs不塑永續 -淨灘</title>
+  <style>
+    :root{
+      --ui-bg:#ffffffd0;
+      --accent:#0ea5e9;
+      --success:#16a34a;
+      --danger:#ef4444;
+      --sand:#F4D6A1;
+      --sea:#7ec8e3;
+      --sea-deep:#58b3d4;
+      --sky:#cfefff;
+      --text:#0f172a;
+    }
+    *{box-sizing:border-box}
+    html,body{height:100%;margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,\"Noto Sans TC\",sans-serif;color:var(--text);}
+
+    /* 背景：天空＋海＋沙灘 */
+    .scene{
+      position:relative; height:100%; overflow:hidden; user-select:none;
+      background: linear-gradient(to bottom, var(--sky) 0 45%, var(--sea) 45% 65%, var(--sand) 65% 100%);
+      --floorY: 70vh; /* 垃圾落地的最低線附近 */
+    }
+    /* 海浪層次 */
+    .wave{ position:absolute; left:-10%; width:120%; height:8vh; border-radius:50% 50% 0 0; opacity:.35; animation: swell 6s ease-in-out infinite;}
+    .wave.w1{ top:48vh; background:var(--sea-deep); animation-delay:0s}
+    .wave.w2{ top:52vh; background:var(--sea); animation-delay:1.2s}
+    .wave.w3{ top:56vh; background:var(--sea-deep); animation-delay:2.4s}
+    @keyframes swell{ 0%,100%{ transform:translateX(0)} 50%{ transform:translateX(-4%)} }
+
+    /* 介面 */
+    .hud{
+      position:absolute; top:12px; left:12px; right:12px; display:flex; align-items:flex-start; justify-content:space-between; z-index:10;
+    }
+    .title{
+      font-weight:800; font-size:clamp(18px,3.4vw,36px); letter-spacing:1px; padding:10px 14px; border-radius:14px; background:var(--ui-bg); backdrop-filter: blur(6px);
+    }
+    .scoreboard{
+      display:flex; gap:12px; align-items:center; padding:10px 14px; border-radius:14px; background:var(--ui-bg); backdrop-filter: blur(6px);
+      font-weight:700;
+    }
+    .pill{ padding:6px 10px; border-radius:999px; background:#00000010; font-weight:600; }
+
+    /* 垃圾元素 */
+    .trash{
+      position:absolute; width:64px; height:64px; transform-origin:center; cursor:pointer; display:grid; place-items:center;
+      filter: drop-shadow(0 6px 10px rgba(0,0,0,.15));
+      will-change: transform, top, left, opacity;
+    }
+    .trash svg{ width:100%; height:100%; }
+    .trash:active{ transform:scale(0.94) rotate(var(--rot,0deg)); }
+
+    /* 掉落動畫：從畫面上方掉到目標Y */
+    @keyframes fall {
+      0% { transform: translateY(var(--startY, -30vh)) rotate(var(--rot, 0deg)); opacity:0; }
+      8% { opacity:1; }
+      100% { transform: translateY(0) rotate(var(--rot, 0deg)); }
+    }
+
+    /* 被撿起的動畫 */
+    @keyframes pop {
+      0% { transform: scale(1) rotate(var(--rot, 0deg)); opacity:1; }
+      70% { transform: scale(1.15) rotate(var(--rot, 0deg)); }
+      100% { transform: scale(0.3) rotate(var(--rot, 0deg)); opacity:0; }
+    }
+
+    /* 成功覆蓋層 */
+    .overlay{
+      position:absolute; inset:0; display:none; align-items:center; justify-content:center; z-index:20;
+      background:rgba(0,0,0,.45); color:white; text-align:center; padding:20px;
+    }
+    .overlay.show{ display:flex; }
+    .card{
+      background:white; color:var(--text); padding:26px 26px; border-radius:18px; width:min(92vw,560px);
+      box-shadow:0 20px 60px rgba(0,0,0,.25);
+    }
+    .card h2{ margin:0 0 12px; font-size:28px; }
+    .card p{ margin:6px 0 18px; line-height:1.5; }
+    .actions{ display:flex; gap:10px; flex-wrap:wrap; }
+    .btn{
+      appearance:none; border:0; border-radius:12px; padding:12px 16px; font-weight:800; cursor:pointer;
+      background:var(--accent); color:#fff; box-shadow:0 6px 16px rgba(14,165,233,.4);
+    }
+    .btn.secondary{ background:#e5e7eb; color:#111827; box-shadow:none; }
+
+    /* 提示小泡泡 */
+    .toast{ position:absolute; right:14px; bottom:14px; padding:10px 14px; background:var(--ui-bg); backdrop-filter: blur(6px); border-radius:12px; font-weight:600; z-index:11; box-shadow:0 8px 30px rgba(0,0,0,.15); }
+
+    /* 手機優化 */
+    @media (max-width:640px){
+      .trash{ width:52px; height:52px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="scene" id="scene">
+    <div class="wave w1"></div>
+    <div class="wave w2"></div>
+    <div class="wave w3"></div>
+
+    <div class="hud">
+      <div class="title">SDGs不塑永續 -淨灘</div>
+      <div class="scoreboard">
+        <div>分數：<span id="score">0</span></div>
+        <div class="pill">剩餘：<span id="left">50</span></div>
+        <div class="pill" title="被點擊即撿起，較大的垃圾分數較高">提示</div>
+      </div>
+    </div>
+
+    <div class="overlay" id="overlay">
+      <div class="card">
+        <h2 id="resultTitle">任務成功！</h2>
+        <p id="resultMsg">太讚了！海灘恢復潔淨 🌊</p>
+        <div class="actions">
+          <button class="btn" id="btnNext">前往下一關</button>
+          <button class="btn secondary" id="btnReplay">重新開始</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="toast" id="toast" style="display:none"></div>
+  </div>
+
+<script>
+(() => {
+  const scene = document.getElementById('scene');
+  const scoreEl = document.getElementById('score');
+  const leftEl = document.getElementById('left');
+  const overlay = document.getElementById('overlay');
+  const btnReplay = document.getElementById('btnReplay');
+  const btnNext = document.getElementById('btnNext');
+  const toast = document.getElementById('toast');
+
+  const TOTAL = 50; // 總垃圾量
+
+  // 垃圾類型設定：icon(svg path or composed), 大小、分數（體積越大分數越高）
+  const TYPES = [
+    { name:'保特瓶', points: 8,  size:1.0,   svg: bottle() },
+    { name:'紙類餐盒', points: 10, size:1.05,  svg: box() },
+    { name:'塑膠袋', points: 6,  size:1.1,  svg: bag() },
+    { name:'保麗龍', points: 14, size:1.15, svg: foam() },
+    { name:'飲料杯', points: 9,  size:1.0,  svg: cup() },
+    { name:'漂流碎片', points: 5,  size:0.9,  svg: debris() },
+  ];
+
+  let score = 0;
+  let left = TOTAL;
+  let level = 1;
+
+  function rand(min,max){ return Math.random()*(max-min)+min; }
+  function randInt(min,max){ return Math.floor(rand(min,max)); }
+
+  function showToast(msg){
+    toast.textContent = msg; toast.style.display = 'block';
+    clearTimeout(showToast._t);
+    showToast._t = setTimeout(()=> toast.style.display='none', 1200);
+  }
+
+  function spawnTrashBatch(count = TOTAL){
+    left = count; score = 0; updateHUD();
+
+    // 清空舊元素
+    scene.querySelectorAll('.trash').forEach(el=> el.remove());
+
+    const vw = scene.clientWidth;
+    const vh = scene.clientHeight;
+    const lowerStart = vh * 0.55; // 落點必在下半部
+    const lowerEnd   = vh * 0.9;  // 介於 55%~90% 高度之間
+
+    for(let i=0;i<count;i++){
+      const t = TYPES[randInt(0,TYPES.length)];
+
+      const el = document.createElement('div');
+      el.className = 'trash';
+      el.innerHTML = t.svg;
+
+      // 隨機尺寸＆旋轉
+      const scale = rand(0.78, 1.22) * t.size;
+      const rot = rand(-25, 25).toFixed(1) + 'deg';
+
+      // 隨機水平位置 & 落地Y
+      const targetX = Math.max(6, Math.min(vw-70, rand(0, vw-64)));
+      const targetY = rand(lowerStart, lowerEnd);
+
+      // 掉落動畫設定
+      const fallDuration = rand(2.2, 4.4);
+      const fallDelay    = rand(0, 1.6);
+
+      el.style.left = targetX + 'px';
+      el.style.top  = targetY + 'px';
+      el.style.setProperty('--rot', rot);
+      el.style.setProperty('--startY', (-vh*rand(0.4,0.9)) + 'px');
+      el.style.animation = `fall ${fallDuration}s ${fallDelay}s ease-in forwards`;
+      el.style.transform = `translateY(-100vh) rotate(${rot}) scale(${scale})`;
+
+      // 點擊撿起
+      el.addEventListener('pointerdown', () => pick(el, t.points));
+
+      // 可避免與 UI 疊在一起（若太靠右上，重抽一點點位置）
+      if(targetY < 120 && targetX > vw - 260){
+        el.style.left = (vw - 300 - rand(0,120)) + 'px';
+      }
+
+      scene.appendChild(el);
+    }
+  }
+
+  function pick(el, points){
+    if(!el || el._picked) return;
+    el._picked = true;
+
+    // 動畫 & 收分
+    el.style.animation = 'pop .35s ease-out forwards';
+    score += points; left -= 1; updateHUD();
+
+    // 小分數泡泡
+    const pop = document.createElement('div');
+    pop.textContent = `+${points}`;
+    pop.style.position='absolute';
+    pop.style.left = (el.offsetLeft+14) + 'px';
+    pop.style.top  = (el.offsetTop-6) + 'px';
+    pop.style.fontWeight='800';
+    pop.style.background='rgba(255,255,255,.9)';
+    pop.style.borderRadius='10px';
+    pop.style.padding='4px 8px';
+    pop.style.boxShadow='0 8px 18px rgba(0,0,0,.15)';
+    pop.style.transition='all .6s ease-out';
+    pop.style.pointerEvents='none';
+    scene.appendChild(pop);
+    requestAnimationFrame(()=>{
+      pop.style.transform='translateY(-28px)';
+      pop.style.opacity='0';
+    });
+    setTimeout(()=> pop.remove(), 620);
+
+    setTimeout(()=> el.remove(), 360);
+
+    if(left === 0){
+      setTimeout(showSuccess, 450);
+    }
+  }
+
+  function updateHUD(){
+    scoreEl.textContent = score;
+    leftEl.textContent  = left;
+  }
+
+  function showSuccess(){
+    document.getElementById('resultTitle').textContent = '任務成功！';
+    document.getElementById('resultMsg').textContent   = `本關共撿起 ${TOTAL} 件垃圾，獲得 ${score} 分。感謝守護海洋！`;
+    overlay.classList.add('show');
+  }
+
+  function nextLevel(){
+    level++;
+    overlay.classList.remove('show');
+    showToast(`第 ${level} 關開始！垃圾變多、掉落更快！`);
+
+    // 難度提升：數量＋10%，最少+5；掉落更快（以全域CSS無法直接調整，透過重新生成元素時縮短 duration 範圍）
+    const extra = Math.max(5, Math.round(TOTAL * Math.min(0.6, 0.1*level)));
+    // 暫時以更多數量模擬難度（也可以改寫 spawn 時的速度範圍）。
+    spawnTrashBatch(TOTAL + extra);
+  }
+
+  // 產生 SVG：以下皆為簡筆圖形，利於純前端部署
+  function svgWrap(inner, view='0 0 100 100'){
+    return `<svg viewBox="${view}" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">${inner}</svg>`;
+  }
+  function bottle(){
+    return svgWrap(`
+      <defs>
+        <linearGradient id="g1" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#b7e1f7"/>
+          <stop offset="100%" stop-color="#7cc9e6"/>
+        </linearGradient>
+      </defs>
+      <rect x="42" y="8" width="16" height="12" rx="4" fill="#8ecae6"/>
+      <rect x="35" y="18" width="30" height="12" rx="6" fill="#219ebc"/>
+      <rect x="28" y="30" width="44" height="60" rx="16" fill="url(#g1)" stroke="#1b6b84" stroke-width="2"/>
+      <rect x="34" y="52" width="32" height="6" rx="3" fill="#a6d9ef"/>
+    `);
+  }
+  function box(){
+    return svgWrap(`
+      <rect x="14" y="26" width="72" height="54" rx="8" fill="#f3c49c" stroke="#c28a5a" stroke-width="2"/>
+      <path d="M14 40 L50 28 L86 40" fill="#e9b88c"/>
+      <rect x="20" y="48" width="60" height="8" rx="3" fill="#e2a66e"/>
+    `);
+  }
+  function bag(){
+    return svgWrap(`
+      <path d="M25 40 C25 20, 75 20, 75 40 L80 86 L20 86 Z" fill="#eaf5ff" stroke="#9bb7c6" stroke-width="2"/>
+      <path d="M35 40 C35 32, 65 32, 65 40" stroke="#9bb7c6" stroke-width="3" fill="none"/>
+    `);
+  }
+  function foam(){
+    return svgWrap(`
+      <rect x="18" y="30" width="64" height="44" rx="10" fill="#ffffff" stroke="#cbd5e1" stroke-width="2"/>
+      <circle cx="30" cy="52" r="4" fill="#e2e8f0"/>
+      <circle cx="70" cy="52" r="4" fill="#e2e8f0"/>
+    `);
+  }
+  function cup(){
+    return svgWrap(`
+      <rect x="38" y="12" width="24" height="8" rx="3" fill="#b45309"/>
+      <path d="M30 20 L70 20 L62 86 L38 86 Z" fill="#f59e0b" stroke="#9a3412" stroke-width="2"/>
+      <rect x="46" y="26" width="8" height="12" rx="2" fill="#fde68a"/>
+    `);
+  }
+  function debris(){
+    return svgWrap(`
+      <polygon points="20,60 42,28 78,44 62,80" fill="#94a3b8"/>
+      <line x1="28" y1="56" x2="66" y2="38" stroke="#64748b" stroke-width="3"/>
+    `);
+  }
+
+  // 事件
+  btnReplay.addEventListener('click', ()=> { overlay.classList.remove('show'); spawnTrashBatch(TOTAL); });
+  btnNext.addEventListener('click', nextLevel);
+
+  // 初始化
+  spawnTrashBatch(TOTAL);
+})();
+</script>
+</body>
+</html>
